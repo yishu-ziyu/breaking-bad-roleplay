@@ -97,8 +97,18 @@ describe("the ledger", () => {
     expect(judge(s, "skyler", "whereabouts", "gambling").outcome).toBe("evasive") // wrong topic
   })
 
-  it("an answer closes the question and records the belief", () => {
+  it("a rejected answer cannot replace the previously accepted account", () => {
+    const s = nightWith("skyler", "whereabouts")
+    const prior = { value: "tutoring", week: 1, uses: 1 }
+    s.beliefs.skyler.whereabouts = prior
+    const after = step(s, { t: "answer", value: "hospital" })
+    expect(after.beliefs.skyler.whereabouts).toEqual(prior)
+  })
+
+  it("an accepted answer closes the question and records the belief", () => {
     let s = nightWith("skyler", "whereabouts")
+    s.rng = 1
+    expect(judge(structuredClone(s), "skyler", "whereabouts", "tutoring").outcome).toBe("accepted")
     s = step(s, { t: "answer", value: "tutoring", said: "我去给学生补课了" })
     expect(s.evidence).toHaveLength(0)
     expect(s.beliefs.skyler.whereabouts?.value).toBe("tutoring")

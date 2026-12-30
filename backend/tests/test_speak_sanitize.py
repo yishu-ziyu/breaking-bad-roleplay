@@ -103,3 +103,8 @@ def test_strip_parentheticals_nested_pass():
     # Our regex is non-nested-aware; multi-pass should still clear opens.
     out = strip_parentheticals(raw)
     assert "（" not in out and "）" not in out
+
+
+def test_literal_comparison_survives_sanitizing():
+    line = "You talk as if you know everything."
+    assert sanitize_speak_content(line) == line

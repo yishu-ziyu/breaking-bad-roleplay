@@ -60,12 +60,10 @@ Vite 应用，并通过命令行 `--port` 覆盖配置；需要复用本地开�
 
 进法证据：
 
-- 门三个按钮：`src/App.tsx` 1691–1699（单聊/群聊直接进）；剧情 `1273–1291` 只抬幕、不立刻开流。
-- `?surface=` 只认 `direct` / `crew`：`src/lib/playEntry.ts` 5–8；`src/lib/playEntry.test.ts` 6–10。写入 `enteredWorld`：同测试 13–20。App 启动就跑：`src/App.tsx` 742–747。
-- `?home=preview` 不写 surface：`playEntry.test.ts` 9。
-- `surface` 默认 `story`，派生 `view`/`mode`：`src/App.tsx` 789–791。
-- App 禁止引用「开始这一夜」：`src/lib/appPlayQa.wire.test.ts` 25。按钮组件只被六回合测试引用：`src/features/game/GameScreen.test.ts` 10、131–135。
-- `App` 不读 `night`：`src/main.tsx` 12–16 在进 App 之前就分叉。
+- 首页入口见 `src/App.tsx` 中的 `ColdOpenLanding`。单聊和群聊分别由 `onEnterDirect`、`onEnterCrew` 设置会话入口。
+- `src/lib/playEntry.ts` 的 `playSurfaceFromSearch` 解析 direct 与 crew。`applyPlaySurfaceToStorage` 只对这两种入口写入状态。
+- 默认入口以 `src/App.tsx` 的 `usePersistedState<Surface>` 为准。六回合入口见 `src/main.tsx`。
+- `?home=preview` 不写入会话入口，见 `src/lib/playEntry.test.ts`。六回合按钮留在独立入口，见 `src/lib/appPlayQa.wire.test.ts` 和 `src/features/game/GameScreen.test.ts`。
 
 ### 剧情（现役；P0 新 runtime 仍在工作区，未部署）
 

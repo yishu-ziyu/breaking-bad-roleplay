@@ -343,7 +343,7 @@ function answer(s: GameState, value: string, said: string): void {
   } else {
     delta = bump(s, enc.listener, B.outcomes[outcome])
     const prior = s.beliefs[enc.listener][q.topic]
-    if (outcome !== "evasive") {
+    if (outcome === "accepted") {
       s.beliefs[enc.listener][q.topic] = { value, week: s.week, uses: prior?.value === value ? prior.uses + 1 : 1 }
     }
     // an answered question is closed, even a bad answer

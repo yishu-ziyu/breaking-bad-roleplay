@@ -1490,7 +1490,7 @@ function App() {
       }
     } catch (e) {
       updateMessages(prev => prev.filter(m => m.id !== userMsg.id))
-      setMessage(userText)
+      setDrafts(prev => prev[threadKey]?.trim() ? prev : { ...prev, [threadKey]: userText })
       if (!(e instanceof Error && e.name === 'AbortError')) {
         // Roll back the optimistic bubble and restore the draft so retry is one click.
         setError(e instanceof Error ? e.message : String(e))
