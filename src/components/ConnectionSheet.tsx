@@ -193,7 +193,7 @@ function ConnectionSheetForm({ conn, language }: Props) {
         modelId: b.defaultModel,
       })
       // Drop any BYOK RAM session when switching to platform demo.
-      await ensureBound()
+      await ensureBound({ mode: 'platform' })
     } else {
       await setActive({ mode: 'byok' })
     }
@@ -300,7 +300,8 @@ function ConnectionSheetForm({ conn, language }: Props) {
         modelId,
         region: providerId === 'minimax' ? region : undefined,
         mode: 'byok',
-        force: Boolean(llmKey.trim() || ttsKey.trim()),
+        // Explicitly saving the sheet may change the endpoint or region even when the model is unchanged.
+        force: true,
       })
       if (!bound) {
         setMessage(t.bindFailed)

@@ -1188,6 +1188,12 @@ class DirectorAgent:
                 return
 
             scenes = self._parse_outline(outline_text)
+            if not scenes:
+                yield AgentEvent(
+                    type="error",
+                    data={"message": _status_message("no_beats", language)},
+                )
+                return
             async with session_factory() as session:
                 result = await session.execute(
                     select(SessionModel).where(SessionModel.id == session_id)

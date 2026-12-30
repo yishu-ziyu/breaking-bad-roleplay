@@ -172,3 +172,7 @@ def test_turn_from_character_result_validates():
         observed_facts=["Walter is talking"],
     )
     assert validate_turn_against_contract_basic(expanded, jesse_turn).ok is True
+
+
+def test_empty_normalized_cast_is_rejected():
+    assert try_parse_beat_contract({"present_characters": ["   "]}) is None

@@ -114,6 +114,8 @@ class BeatContract(BaseModel):
             if not x or not str(x).strip():
                 continue
             out.append(backend_to_actor_id(str(x)))
+        if not out:
+            raise ValueError("A beat must have a nonempty cast.")
         return out
 
     @field_validator("dramatic_role", mode="before")
@@ -329,7 +331,7 @@ def validate_turn_against_contract_basic(
                 actor_id=turn.actor_id,
             )
         )
-    if not (turn.line or "").strip() and not turn.action:
+    if not (turn.line or "").strip() and not (turn.action and turn.action.verb.strip()):
         issues.append(
             ValidationIssue(
                 code="empty_turn",

@@ -121,10 +121,9 @@ export function trimFeedForBeatRedraw(
 ): StoryEvent[] {
   const n = beatNumberFromId(beatId)
   if (n == null || n <= 1) return []
-  const prevIds = new Set([`beat_${n - 1}`, `beat-${n - 1}`])
   let cut = -1
   for (let i = 0; i < events.length; i += 1) {
-    if (events[i].type === 'beat_ready' && prevIds.has(String(events[i].data.beat_id ?? ''))) {
+    if (events[i].type === 'beat_ready' && beatNumberFromId(events[i].data.beat_id) === n - 1) {
       cut = i
     }
   }
