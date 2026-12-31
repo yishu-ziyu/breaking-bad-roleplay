@@ -18,13 +18,16 @@
     "test:ci": "npm-run-all -s test:frontend test:backend test:e2e test:e2e:auth",
     "verify:rls": "node scripts/verify-supabase-rls.mjs",
     "audit:gifs": "cd backend && uv run python ../scripts/audit_gifs.py",
-    "e2e:ui": "playwright test --ui"
+    "e2e:ui": "playwright test --ui",
+    "build:episode": "node scripts/crossroads/bundle.mjs",
+    "package:mac": "bash scripts/crossroads/package-mac.sh"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.108.2",
     "react": "^19.2.6",
-    "react-dom": "^19.2.6"
+    "react-dom": "^19.2.6",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -32,6 +35,7 @@
     "@types/node": "^24.12.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@types/three": "0.188.0",
     "@vitejs/plugin-react": "^6.0.1",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",

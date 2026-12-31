@@ -1,0 +1,231 @@
+[
+  {
+    "frame": "female",
+    "mix": [0.75, 0.12, 0.13],
+    "age": 0.21,
+    "build": 0.04,
+    "height": 1.71,
+    "shape": {
+      "head-diamond": 0.33,
+      "chin-prominent-incr": 0.21,
+      "nose-curve-convex": 0.31,
+      "mouth-upperlip-volume-incr": 0.24,
+      "cheek-bones-incr": 0.31
+    },
+    "skin": "young_caucasian_female",
+    "outfit": "female_elegantsuit01",
+    "shoes": "shoes03",
+    "hair": "bob01",
+    "brows": "eyebrow005",
+    "iris": "brownlight"
+  },
+  {
+    "frame": "male",
+    "mix": [0.72, 0.23, 0.05],
+    "age": 0.47,
+    "build": 0.16,
+    "height": 1.82,
+    "shape": {
+      "head-rectangular": 0.44,
+      "nose-hump-incr": 0.33,
+      "chin-width-incr": 0.35,
+      "chin-cleft-incr": 0.44,
+      "mouth-laugh-lines-in": 0.27
+    },
+    "skin": "middleage_caucasian_male",
+    "outfit": "male_casualsuit01",
+    "shoes": "shoes01",
+    "hair": "short04",
+    "brows": "eyebrow004",
+    "iris": "brown"
+  },
+  {
+    "frame": "female",
+    "mix": [0.12, 0.84, 0.04],
+    "age": 0.52,
+    "build": 0.33,
+    "height": 1.67,
+    "shape": {
+      "head-oval": 0.33,
+      "mouth-laugh-lines-in": 0.29,
+      "nose-scale-horiz-incr": 0.08
+    },
+    "skin": "middleage_african_female",
+    "outfit": "female_casualsuit01",
+    "shoes": "shoes04",
+    "hair": "afro01",
+    "brows": "eyebrow005",
+    "iris": "brown"
+  },
+  {
+    "frame": "male",
+    "mix": [0.79, 0.08, 0.13],
+    "age": 0.03,
+    "build": -0.18,
+    "height": 1.76,
+    "shape": {
+      "head-triangular": 0.25,
+      "mouth-scale-horiz-incr": 0.15,
+      "nose-scale-vert-incr": 0.18,
+      "chin-height-incr": 0.11
+    },
+    "skin": "young_caucasian_male",
+    "outfit": "male_casualsuit06",
+    "shoes": "shoes05",
+    "hair": "short01",
+    "brows": "eyebrow001",
+    "iris": "grey"
+  },
+  {
+    "frame": "female",
+    "mix": [0.16, 0.0, 0.84],
+    "age": 0.02,
+    "build": -0.1,
+    "height": 1.64,
+    "shape": {
+      "head-oval": 0.28,
+      "nose-curve-concave": 0.2,
+      "chin-height-incr": 0.25,
+      "mouth-lowerlip-volume-incr": 0.19
+    },
+    "skin": "young_asian_female",
+    "outfit": "female_casualsuit01",
+    "shoes": "shoes05",
+    "hair": "braid01",
+    "brows": "eyebrow006",
+    "iris": "brown"
+  },
+  {
+    "frame": "male",
+    "mix": [0.16, 0.79, 0.05],
+    "age": 0.14,
+    "build": 0.16,
+    "height": 1.84,
+    "shape": {
+      "head-square": 0.33,
+      "chin-prominent-incr": 0.22,
+      "mouth-lowerlip-volume-incr": 0.17
+    },
+    "skin": "young_african_male",
+    "outfit": "male_worksuit01",
+    "shoes": "shoes04",
+    "hair": "afro01",
+    "brows": "eyebrow004",
+    "iris": "brownlight"
+  },
+  {
+    "frame": "female",
+    "mix": [0.87, 0.06, 0.07],
+    "age": 0.41,
+    "build": 0.07,
+    "height": 1.71,
+    "shape": {
+      "head-rectangular": 0.21,
+      "nose-scale-vert-incr": 0.22,
+      "mouth-laugh-lines-in": 0.14,
+      "mouth-scale-horiz-incr": 0.18
+    },
+    "skin": "middleage_caucasian_female",
+    "outfit": "female_elegantsuit01",
+    "shoes": "shoes03",
+    "hair": "long01",
+    "brows": "eyebrow005",
+    "iris": "grey"
+  },
+  {
+    "frame": "male",
+    "mix": [0.91, 0.06, 0.03],
+    "age": 0.94,
+    "build": -0.15,
+    "height": 1.78,
+    "shape": {
+      "head-rectangular": 0.15,
+      "nose-hump-incr": 0.51,
+      "nose-scale-vert-incr": 0.3,
+      "chin-height-incr": 0.18
+    },
+    "skin": "old_caucasian_male",
+    "outfit": "male_elegantsuit01",
+    "shoes": "shoes04",
+    "hair": "short04",
+    "brows": "eyebrow001",
+    "iris": "brownlight"
+  },
+  {
+    "frame": "female",
+    "mix": [0.65, 0.1, 0.25],
+    "age": 0.09,
+    "build": -0.06,
+    "height": 1.69,
+    "shape": {
+      "head-oval": 0.14,
+      "nose-scale-horiz-incr": 0.29,
+      "mouth-upperlip-volume-incr": 0.2,
+      "chin-width-incr": 0.26
+    },
+    "skin": "young_caucasian_female",
+    "outfit": "female_casualsuit01",
+    "shoes": "shoes05",
+    "hair": "ponytail01",
+    "brows": "eyebrow004",
+    "iris": "brown"
+  },
+  {
+    "frame": "male",
+    "mix": [0.76, 0.16, 0.08],
+    "age": 0.58,
+    "build": 0.39,
+    "height": 1.85,
+    "shape": {
+      "head-square": 0.44,
+      "chin-width-incr": 0.51,
+      "nose-curve-convex": 0.39,
+      "mouth-laugh-lines-in": 0.36,
+      "cheek-bones-incr": 0.2
+    },
+    "skin": "middleage_caucasian_male",
+    "outfit": "male_casualsuit05",
+    "shoes": "shoes01",
+    "hair": "short02",
+    "brows": "eyebrow001",
+    "iris": "brown"
+  },
+  {
+    "frame": "female",
+    "mix": [0.64, 0.26, 0.1],
+    "age": 0.81,
+    "build": 0.26,
+    "height": 1.62,
+    "shape": {
+      "head-triangular": 0.2,
+      "mouth-laugh-lines-in": 0.28,
+      "head-age-incr": 0.18,
+      "nose-hump-incr": 0.15
+    },
+    "skin": "middleage_caucasian_female",
+    "outfit": "female_elegantsuit01",
+    "shoes": "shoes03",
+    "hair": "bob01",
+    "brows": "eyebrow006",
+    "iris": "brown"
+  },
+  {
+    "frame": "male",
+    "mix": [0.26, 0.0, 0.74],
+    "age": 0.18,
+    "build": -0.04,
+    "height": 1.79,
+    "shape": {
+      "head-rectangular": 0.33,
+      "chin-prominent-incr": 0.18,
+      "chin-height-incr": 0.21,
+      "mouth-scale-horiz-incr": 0.12
+    },
+    "skin": "young_caucasian_male",
+    "outfit": "male_elegantsuit01",
+    "shoes": "shoes04",
+    "hair": "short01",
+    "brows": "eyebrow004",
+    "iris": "brown"
+  }
+]

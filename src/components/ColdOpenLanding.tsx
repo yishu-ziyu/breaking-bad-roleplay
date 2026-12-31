@@ -189,6 +189,9 @@ export function ColdOpenLanding({
         </div>
 
         <div className="showcase-hud__actions">
+          <a className="abq-entry" href="./crossroads.html" title={zh ? '日落之前 · 3D 平行故事' : 'Before Dark · 3D story (Chinese)'}>
+            {zh ? '日落之前 ↗' : 'Before Dark ↗'}
+          </a>
           {onLanguageChange && (
             <div className="showcase-lang-toggle" role="group" aria-label={zh ? '语言' : 'Language'}>
               <button

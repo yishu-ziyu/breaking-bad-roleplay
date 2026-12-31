@@ -7904,3 +7904,19 @@ button.story-event {
     height: 480px;
   }
 }
+
+.showcase-hud__actions .abq-entry {
+  color: #f5cf92;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  letter-spacing: .04em;
+  white-space: nowrap;
+  padding: 7px 3px;
+}
+.showcase-hud__actions .abq-entry:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .showcase-hud .showcase-hud__title { display: none; }
+  .showcase-hud .showcase-hud__actions { gap: 7px; }
+  .showcase-hud__actions .abq-entry { font-size: 12px; }
+}
