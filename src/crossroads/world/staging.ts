@@ -64,15 +64,74 @@ function imageFor(cue: StageCue, caption = true) {
         c.fillRect(x, 4, 22, 12)
         c.fillRect(x, 374, 22, 12)
       }
-      c.strokeStyle = '#271e19'
-      c.lineWidth = 3
+      c.save()
       c.beginPath()
-      c.arc(320, 177, 124, 0, TAU)
+      c.rect(27, 18, 586, 354)
+      c.clip()
+      c.fillStyle = '#f9efd1'
+      c.beginPath()
+      c.arc(435, 114, 77, 0, TAU)
+      c.fill()
+      for (let j = 0; j < 3; j++) {
+        c.fillStyle = ['#b2a792', '#887b69', '#695f51'][j]
+        c.beginPath()
+        c.moveTo(0, h)
+        for (let n = 0; n <= 18; n++) {
+          const xx = n * 37
+          c.lineTo(xx, 137 + j * 46 + Math.sin(xx * 0.014 + j * 1.5) * 32 + r() * 23)
+        }
+        c.lineTo(w, h)
+        c.fill()
+      }
+      c.fillStyle = '#3b342c'
+      for (const x of [79, 562]) {
+        c.fillRect(x, 101, 5, 170)
+        c.fillRect(x - 30, 111, 65, 4)
+      }
+      c.strokeStyle = '#453c32'
+      c.lineWidth = 2
+      c.beginPath()
+      c.moveTo(56, 113)
+      c.quadraticCurveTo(360, 196, 582, 113)
       c.stroke()
-      c.fillStyle = '#332d25'
-      c.font = 'bold 143px Menlo, monospace'
-      c.textAlign = 'center'
-      c.fillText('3', 320, 228)
+      for (const [x, scale] of [
+        [154, 0.77],
+        [330, 1.26],
+        [444, 1.12],
+      ]) {
+        c.save()
+        c.translate(x, 306)
+        c.scale(scale, scale)
+        c.fillStyle = '#29271f'
+        c.beginPath()
+        c.ellipse(0, -158, 20, 26, 0, 0, TAU)
+        c.fill()
+        c.beginPath()
+        c.moveTo(-5, -141)
+        c.lineTo(9, -141)
+        c.lineTo(35, -123)
+        c.lineTo(53, -19)
+        c.lineTo(37, -14)
+        c.lineTo(22, -81)
+        c.lineTo(33, 12)
+        c.lineTo(-34, 12)
+        c.lineTo(-25, -81)
+        c.lineTo(-37, -14)
+        c.lineTo(-52, -19)
+        c.lineTo(-38, -123)
+        c.closePath()
+        c.fill()
+        c.restore()
+      }
+      for (let i = 0; i < 3500; i++) {
+        c.fillStyle = i % 2 === 0 ? '#fffbdb35' : '#302c212e'
+        c.fillRect(r() * w, r() * h, 1 + r() * 1.5, r() * 3)
+      }
+      for (let j = 0; j < 4; j++) {
+        c.fillStyle = '#ede2c970'
+        c.fillRect(30 + r() * (w - 60), 0, 0.55 + r(), h)
+      }
+      c.restore()
     } else {
       for (let i = 0; i < 2900; i++) {
         const u = r() * w,

@@ -7,14 +7,14 @@ import { Icon } from './marks.tsx'
 import { explore } from './world/explore.ts'
 import type { Phase, World } from './world/explore.ts'
 import { nearest } from './world/path.ts'
-import { append, boot, discover, price, fork, localFrame, newBook, recall, settle } from './story.ts'
+import { boot, discover, price, fork, localFrame, newBook, recall, settle } from './story.ts'
 import type { Command, State } from './story.ts'
 import { activeFind } from './world/clue.ts'
 import { episode, place } from './setting.ts'
 import type { Era, Identity, Site } from './setting.ts'
 import { catalog, direct, hasGateway, pickModel } from './director.ts'
 import type { Model } from './director.ts'
-import { forget, key, listSaves, readPrefs, storeSave, writePrefs } from './saves.ts'
+import { advanceSave, forget, key, listSaves, readPrefs, storeSave, writePrefs } from './saves.ts'
 import type { Prefs, Saved } from './saves.ts'
 import { Foley } from './sound.ts'
 
@@ -220,9 +220,11 @@ export default function Game() {
   useEffect(() => {
     focus.current?.focus({ preventScroll: true })
   }, [page])
-  function save(row: Saved) {
+  function save(row: Saved, continuing = false) {
     const ok = storeSave(row)
     if (!ok) saveWarning('本机空间不足。进度暂存于此窗口，请在「我的时间线」导出。')
+    else if (continuing && playing && row.id !== playing.id)
+      saveWarning('已从当前时刻开启新存档。完整旧时间线仍在「我的时间线」里。')
     else if (!store.error) saveWarning('')
     setSaves((xs) => [row, ...xs.filter((x) => x.id !== row.id)])
     load(row)
@@ -295,7 +297,7 @@ export default function Game() {
   function collect() {
     if (!playing || !game || !item) return
     const result = discover(game)
-    save({ ...playing, book: append(playing.book, result, key(), item.title), at: Date.now() })
+    save(advanceSave(playing, result, item.title), true)
     open(undefined)
     track(false)
     enter(item.site)
@@ -334,7 +336,7 @@ export default function Game() {
         save({ id: key(), book: newBook(result, key()), at: Date.now() })
         hold([])
       } else if (playing) {
-        save({ ...playing, book: append(playing.book, result, key()), at: Date.now() })
+        save(advanceSave(playing, result), true)
       }
       if (a.signal) hold((xs) => xs.filter((x) => x !== a.site))
       showServed(answer.served)

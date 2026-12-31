@@ -955,6 +955,7 @@ export function discover(s: State): State {
   }
 }
 export type BookNode = { id: string; parent: string | null; state: State; discovery?: string }
+export const maxMoments = 600
 export type Book = { version: 1; cursor: string; nodes: BookNode[] }
 export const newBook = (state: State, id: string): Book => ({
   version: 1,
@@ -967,6 +968,7 @@ export function fork(b: Book, id: string) {
   return { ...b, cursor: id }
 }
 export function append(b: Book, state: State, id: string, discovery?: string): Book {
+  if (b.nodes.length >= maxMoments) throw Error('这条时间线已经写满，请从当前时刻另存。')
   if (b.nodes.some((n) => n.id === id)) throw Error('这个回合已存档')
   return { ...b, cursor: id, nodes: [...b.nodes, { id, parent: b.cursor, state, discovery }] }
 }
@@ -1043,7 +1045,7 @@ function savedState(s: State) {
     (s.legacy !== undefined && !short(s.legacy, 1000)) ||
     (s.goal !== undefined && !short(s.goal)) ||
     (s.served !== undefined && !short(s.served, 200)) ||
-    (s.volume !== undefined && !num(s.volume, 600)) ||
+    (s.volume !== undefined && !num(s.volume, Number.MAX_SAFE_INTEGER)) ||
     (s.scenario &&
       (!isSite(s.scenario.site) ||
         !fields(s.scenario, [
@@ -1086,7 +1088,7 @@ function savedState(s: State) {
 }
 export function decodeBook(text: string): Book {
   const b = JSON.parse(text) as Book
-  if (b?.version !== 1 || !Array.isArray(b.nodes) || !b.nodes.length || b.nodes.length > 600)
+  if (b?.version !== 1 || !Array.isArray(b.nodes) || !b.nodes.length || b.nodes.length > maxMoments)
     throw Error('存档格式无效')
   const ids = new Set<string>(),
     branches = new Map<string, State>()

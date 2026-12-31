@@ -6,7 +6,7 @@ import { chapter, comparePaths, lineage, now, reading, recall } from './story.ts
 import type { Book, BookNode } from './story.ts'
 import type { Model } from './director.ts'
 import { hasGateway } from './director.ts'
-import { downloadBook, importBook } from './saves.ts'
+import { archiveBytes, downloadBook, importBook } from './saves.ts'
 import type { Prefs, Saved } from './saves.ts'
 import { Icon } from './marks.tsx'
 import { Badge } from './Play.tsx'
@@ -498,7 +498,7 @@ export function Archive({
           const file = e.target.files?.[0]
           if (!file) return
           try {
-            if (file.size > 5000000) throw Error()
+            if (file.size > archiveBytes) throw Error()
             onImport(importBook(await file.text()))
           } catch {
             warn('无法读取这份存档。请使用本游戏导出的 JSON。')

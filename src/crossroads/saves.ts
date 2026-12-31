@@ -1,5 +1,5 @@
-import { decodeBook } from './story.ts'
-import type { Book } from './story.ts'
+import { append, decodeBook, maxMoments, newBook, recall } from './story.ts'
+import type { Book, State } from './story.ts'
 
 const prefix = 'abq.before-dark.v1.'
 export type Saved = { id: string; at: number; book: Book }
@@ -52,8 +52,27 @@ export function listSaves() {
   }
   return { rows: rows.sort((a, b) => b.at - a.at), error }
 }
+// The same ceiling is used by the archive, import and export. Leave room
+// below the native bridge limit for metadata, even when names use multibyte text.
+export const archiveBytes = 4_000_000
+const fits = (data: string) => new TextEncoder().encode(data).byteLength <= archiveBytes
+export function advanceSave(row: Saved, state: State, discovery?: string): Saved {
+  const at = Date.now()
+  const moment = key()
+  if (row.book.nodes.length < maxMoments) {
+    const book = append(row.book, state, moment, discovery)
+    if (fits(JSON.stringify(book))) return { ...row, at, book }
+  }
+  // Continue from the exact fork point, retaining the full original in the library.
+  const start = newBook(recall(row.book), key())
+  return { id: key(), at, book: append(start, state, moment, discovery) }
+}
 export function storeSave(s: Saved) {
   try {
+    if (s.book.nodes.length > maxMoments) return false
+    const data = JSON.stringify(s.book)
+    if (!fits(data)) return false
+    decodeBook(data)
     localStorage.setItem(prefix + 'story.' + s.id, JSON.stringify({ at: s.at, book: s.book }))
     return true
   } catch {
@@ -69,8 +88,10 @@ export function forget(id: string) {
   }
 }
 export function importBook(content: string): Saved {
-  if (content.length > 4_000_000) throw Error('存档太大，无法在本机读取。')
-  return { id: key(), book: decodeBook(content), at: Date.now() }
+  if (!fits(content)) throw Error('存档太大，无法在本机读取。')
+  const book = decodeBook(content)
+  if (!fits(JSON.stringify(book))) throw Error('存档太大，无法在本机读取。')
+  return { id: key(), book, at: Date.now() }
 }
 export function downloadBook(book: Book) {
   const data = JSON.stringify(book)
