@@ -52,7 +52,7 @@ final class GameDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     game.uiDelegate = self
     game.allowsBackForwardNavigationGestures = false
     game.allowsMagnification = false
-    game.underPageBackgroundColor = NSColor(calibratedRed: 0.96, green: 0.94, blue: 0.9, alpha: 1)
+    game.underPageBackgroundColor = NSColor(calibratedRed: 0.13, green: 0.09, blue: 0.07, alpha: 1)
     let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     let rect = NSMakeRect(0, 0, min(1500, screen.width * 0.924), min(960, screen.height * 0.89))
     win = NSWindow(
@@ -271,7 +271,7 @@ final class GameDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         var payload: [String: Any] = [
           "model": model,
           "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
-          "stream": false, "reasoning_effort": "low", "max_tokens": 3072,
+          "stream": false, "reasoning_effort": "low", "max_tokens": model.hasPrefix("opendesign/deepseek-") ? 4608 : 3072,
         ]
         if model.hasPrefix("kimi/") || model.hasPrefix("opendesign/deepseek-")
           || model.hasPrefix("opendesign/kimi-")
@@ -291,12 +291,12 @@ final class GameDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
           http.value(forHTTPHeaderField: "X-Magpie-Model") ?? data["model"] as? String ?? model
         let first = (data["choices"] as? [[String: Any]])?.first
         if first?["finish_reason"] as? String == "length" {
-          replyHandler(["error": "这个模型没写完。请换用更快的模型，或用本地推演继续。"], nil)
+          replyHandler(["error": "模型没能写完这段故事，请换一个模型。"], nil)
           return
         }
         let response = (first?["message"] as? [String: Any])?["content"] as? String ?? ""
         replyHandler(["text": response, "model": via], nil)
-      } catch { replyHandler(["error": "没能接到喜鹊的回信。可以重试、换模型或暂时选择本地推演。"], nil) }
+      } catch { replyHandler(["error": "没能接到喜鹊的回信。输入已保留，可以重试或换模型。"], nil) }
     }
   }
 }

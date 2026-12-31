@@ -1,658 +1,551 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Cover, Create, Mast } from './Cover.tsx'
-import { Archive, Dialog, Help, Log, Settings, Tuner } from './Panels.tsx'
-import { Ending, HUD, Scene } from './Play.tsx'
-import type { Sheet } from './Play.tsx'
-import { Icon } from './marks.tsx'
-import { explore } from './world/explore.ts'
-import type { Phase, World } from './world/explore.ts'
-import { nearest } from './world/path.ts'
-import { boot, discover, price, fork, localFrame, newBook, recall, settle } from './story.ts'
-import type { Command, State } from './story.ts'
-import { activeFind } from './world/clue.ts'
-import { episode, place } from './setting.ts'
-import type { Era, Identity, Site } from './setting.ts'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Prologue from './Prologue.tsx'
+import Theatre from './Theatre.tsx'
+import Timeline from './Timeline.tsx'
+import { Preferences, Casting, Help, LifeSheet, EnterHere } from './Backstage.tsx'
+import { Failure, Sheet } from './Common.tsx'
+import { current, entry, forkAt } from './time.ts'
+import { actor, inhabit, inputLimit, through } from './life.ts'
+import type { Opening } from './life.ts'
+import { blank, combine, safeRead, safeWrite, expose } from './screen.ts'
+import type { Engine, Draft, Overlay, Pending, Venue } from './screen.ts'
+import { copySave, draftKey, readPrefs, writePrefs, listSaves, storeSave, advanceSave, newSave, downloadBook } from './saves.ts'
+import type { Saved, Prefs } from './saves.ts'
+import { forgetTrip, tripText } from './cityDraft.ts'
 import { catalog, direct, hasGateway, pickModel } from './director.ts'
 import type { Model } from './director.ts'
-import { advanceSave, forget, key, listSaves, readPrefs, storeSave, writePrefs } from './saves.ts'
-import type { Prefs, Saved } from './saves.ts'
+import { isSite } from './setting.ts'
+import type { Site } from './setting.ts'
 import { Foley } from './sound.ts'
+import { Icon } from './marks.tsx'
 
-const titles: Record<Sheet, string> = {
-  settings: '游戏设置',
-  log: '随身手记',
-  help: '怎么玩',
-  archive: '我的时间线',
-  tune: '收音机',
-  found: '找到物证',
-  act: '自由行动',
+const describe=(e:unknown)=>e instanceof Error?e.message:'喜鹊暂时没有回应。'
+type Problem={message:string;last?:Pending}
+type Leave =
+  | {kind:'title'}
+  | {kind:'open';move:Opening}
+  | {kind:'load';next:Saved;rolled?:boolean}
+  | {kind:'rollover';next:Saved;before:Saved;move:Pending}
+
+function readDraft(row:Saved):Draft {
+  try{
+    const data=JSON.parse(safeRead(draftKey(row)))
+    if(!data||!['act','aside','call'].includes(data.kind)||typeof data.text!=='string')return blank
+    const at=current(row.book)
+    if(data.to&&!at.cast.some(c=>c.id===data.to))return blank
+    if(data.item&&!through(at).props.some(p=>p.id===data.item))return blank
+    return {kind:data.kind,text:data.text.slice(0,inputLimit),...(data.to?{to:data.to}:{}),...(data.item?{item:data.item}:{})}
+  }catch{return blank}
 }
-const names: Record<Phase, string> = {
-  cover: '主菜单',
-  create: '选择身份',
-  street: '街头',
-  scene: '现场',
-  map: '街区地图',
-  end: '日落以后',
-}
-type Attempt = { state: State; action: Command }
-function supportsGl() {
-  try {
-    return !!document.createElement('canvas').getContext('webgl2')
-  } catch {
-    return false
-  }
-}
-export default function Game() {
-  const [store] = useState(listSaves)
-  const [saves, setSaves] = useState(store.rows)
-  const [saveError, saveWarning] = useState(store.error ? '有旧存档暂时无法读取，已原样保留。' : '')
-  const [playing, load] = useState<Saved>()
-  const [page, show] = useState<Phase>('cover')
-  const [site, visit] = useState<Site>('yard')
-  const [near, setNear] = useState<Site>()
-  const [moving, walk] = useState<Site>()
-  const [sheet, open] = useState<Sheet>()
-  const [tracking, track] = useState(false)
-  const [range, measure] = useState(-1)
-  const [street, atStreet] = useState<Site>('yard')
-  const [signals, hold] = useState<Site[]>([])
-  const [prefs, setPrefs] = useState<Prefs>(() => ({
-    ...readPrefs(),
-    ...(!hasGateway() ? { mode: 'local' as const } : {}),
-  }))
-  const [models, setModels] = useState<Model[]>([])
-  const [connection, note] = useState(hasGateway() ? '正在读取列表' : '')
-  const [served, showServed] = useState('')
-  const [wait, pending] = useState<Attempt>()
-  const [issue, fail] = useState<{ why: string; job: Attempt }>()
-  const [draft, write] = useState('')
-  const [ready, setReady] = useState(false)
-  const [fallback, setFallback] = useState(() => !supportsGl())
-  const [epoch, setEpoch] = useState(0)
-  const [foley] = useState(() => new Foley())
-  const [preview, setPreview] = useState({ era: 'salvage' as Era, tint: 0 })
-  const see = useCallback(
-    (era: Era, who: Identity) =>
-      setPreview((old) => (old.era === era && old.tint === who.tint ? old : { era, tint: who.tint })),
-    [],
-  )
-  const [compact, size] = useState(() => innerWidth < 810)
-  const host = useRef<HTMLDivElement>(null),
-    world = useRef<World | null>(null)
-  const turn = useRef<AbortController | null>(null),
-    gettingModels = useRef<AbortController | null>(null)
-  const focus = useRef<HTMLElement>(null)
-  const current = playing ? recall(playing.book) : null
-  const inPlay = page !== 'cover' && page !== 'create'
-  const game = inPlay ? current : null
-  const item = activeFind(game)
-  const magpie = prefs.mode === 'llm'
-  const modelLabel = models.find((m) => m.id === prefs.model)?.label
-  const busy = !!wait
-  const locked = !!sheet || busy || !!issue
-  function change(p: Partial<Prefs>) {
-    if (p.sound !== undefined) foley.set(p.sound)
-    setPrefs((v) => ({ ...v, ...p }))
-  }
-  async function refresh() {
-    if (!hasGateway()) return
-    gettingModels.current?.abort()
-    const c = new AbortController()
-    gettingModels.current = c
-    note('正在读取列表')
-    try {
-      const choices = await catalog(c.signal)
-      if (c.signal.aborted) return
-      setModels(choices)
-      note('')
-      setPrefs((v) => ({ ...v, model: pickModel(choices, v.model) }))
-    } catch {
-      if (c.signal.aborted) return
-      note('喜鹊未连接')
-      setModels([])
+export default function Game(){
+  const [prefs,preferences]=useState(readPrefs)
+  const [sound]=useState(()=>new Foley())
+  const [engine,setEngine]=useState<Engine>()
+  const [row,setRow]=useState<Saved|null>(null)
+  const [where,setWhere]=useState<Venue>('title')
+  const [overlay,showOverlay]=useState<Overlay>(null)
+  const [person,focusPerson]=useState<string>()
+  const [pending,setPending]=useState<Pending|null>(null)
+  const [failure,setFailure]=useState<Problem>()
+  const [renderIssue,report]=useState('')
+  const [failedSave,setFailedSave]=useState(false)
+  const [leaving,setLeaving]=useState<Leave|null>(null)
+  const [copying,setCopying]=useState(false)
+  const [copyError,setCopyError]=useState('')
+  const [opening,writeOpening]=useState(()=>safeRead('entry').slice(0,inputLimit))
+  const [entrant,setEntrant]=useState('')
+  const [chosen,pick]=useState<number|null>(null)
+  const [draft,setDraft]=useState<Draft>(blank)
+  const [selection,select]=useState({index:0,still:false,version:0})
+  const [models,setModels]=useState<Model[]>([])
+  const [trying,setTrying]=useState(()=>hasGateway())
+  const [warning,setWarning]=useState('')
+  const [retry,bump]=useState(0)
+  const [notice,say]=useState('')
+  const [restart,setRestart]=useState(0)
+  const ref=useRef<HTMLDivElement>(null)
+  const writing=useRef<HTMLTextAreaElement>(null)
+  const submission=useRef<AbortController|null>(null)
+  const lastSave=useRef(0)
+  const saving=useRef<Promise<boolean>>(Promise.resolve(true))
+  const unsaved=useRef(false)
+  const leavingGate=useRef(false)
+  const currentRow=useRef<Saved|null>(null)
+  const activeModel=pickModel(models,prefs.model)
+  const model=models.find(m=>m.id===activeModel)
+  const here=row?entry(row.book):null
+  const prev=here?.parent&&row?entry(row.book,here.parent).life:undefined
+  const live=where!=='title' && here ? here.life:null
+  const [tour,setTour]=useState(false)
+  const life=tour?null:live
+  const chosenLook=chosen??4
+  const exposure=useMemo(()=>expose(life,here?.id+'-'+selection.version,selection.index,chosenLook,pending,prefs.reduced,!!overlay,prev),
+    [life,here?.id,selection,chosenLook,pending,prefs.reduced,overlay,prev])
+  const support=hasGateway()
+  useEffect(()=>{
+    const pane=ref.current!
+    let closed=false
+    let engine:Engine|undefined
+    function refresh(){
+      engine?.world.resize()
+      engine?.cinema.refresh()
     }
-  }
-  useEffect(() => {
-    if (hasGateway()) queueMicrotask(() => void refresh())
-    return () => {
-      gettingModels.current?.abort()
-      turn.current?.abort()
-      foley.dispose()
+    let watcher:ResizeObserver|undefined
+    function lost(e:Event) {
+      e.preventDefault()
+      report('画面暂停了。重新加载画面即可，进度会保留。')
     }
-  }, [foley])
-  useEffect(() => {
-    writePrefs(prefs)
-    foley.configure(prefs.sound)
-  }, [prefs, foley])
-  useLayoutEffect(() => {
-    const update = () => size(innerWidth < 810)
-    window.addEventListener('resize', update)
-    const el = host.current!
-    let instance: World | undefined
-    let obs: MutationObserver | undefined
-    if (!fallback) {
-      try {
-        instance = explore(el, {
-          near: setNear,
-          arrive: (id) => {
-            visit(id)
-            show('scene')
-            foley.click()
-          },
-          moving: walk,
-          map: () => {
-            track(false)
-            world.current?.stopMoving()
-            show((old) => (old === 'map' ? 'street' : 'map'))
-          },
-          distance: measure,
-          found: () => open('found'),
-          step: (v) => foley.step(v),
-          camera: () => {
-            show((old) => (old === 'cover' ? 'create' : old))
-            foley.click()
-          },
-        })
-        world.current = instance
-        obs = new MutationObserver(() => {
-          if (el.dataset.ready === 'true') setReady(true)
-        })
-        obs.observe(el, { attributes: true, attributeFilter: ['data-ready'] })
-      } catch {
-        queueMicrotask(() => setFallback(true))
-      }
-    }
-    return () => {
-      window.removeEventListener('resize', update)
-      obs?.disconnect()
-      instance?.dispose()
-      world.current = null
-    }
-  }, [foley, fallback])
-  useLayoutEffect(() => {
-    world.current?.set({
-      phase: page,
-      state: game,
-      focus: page === 'create' ? episode(preview.era).site : site,
-      preview,
-      run: playing?.id + '-' + epoch,
-      paused: locked,
-      reduced: prefs.reduced,
-      busy,
-      compact,
-      tracking,
+    void import('./world/start.ts').then(({City,district,studio})=>{
+      if(closed)return
+      const world=district(pane)
+      const cinema=studio(world,report)
+      engine={world,cinema,City}
+      world.renderer.domElement.addEventListener('webglcontextlost',lost)
+      watcher=new ResizeObserver(refresh)
+      watcher.observe(pane)
+      window.addEventListener('resize',refresh)
+      setEngine(engine)
+    }).catch(()=>{
+      if(!closed)report('没能启动三维画面。你仍可以继续写下行动。')
     })
-    foley.mood(game ? (50 - game.left) / 50 : 0)
-  }, [page, game, site, playing, epoch, locked, prefs.reduced, busy, compact, foley, tracking, preview])
-  useEffect(() => {
-    if (!locked) document.title = '日落之前 · ' + names[page]
-    const visibility = () => foley.foreground(!document.hidden)
-    const handle = (e: KeyboardEvent) => {
-      if (sheet || busy || issue || e.defaultPrevented || e.isComposing) return
-      if (e.key === 'Escape') {
-        if (
-          document.activeElement instanceof HTMLTextAreaElement ||
-          document.activeElement instanceof HTMLInputElement
-        ) {
-          document.activeElement.blur()
-          return
-        }
-        if (tracking) {
-          world.current?.stopMoving()
-          track(false)
-          show('scene')
-          return
-        }
-        if (page === 'scene' || page === 'map') show('street')
-        else if (page === 'create') show('cover')
-        else if (page === 'street' && moving) world.current?.stopMoving()
-        else if (page !== 'end') open('settings')
+    return ()=>{
+      closed=true
+      watcher?.disconnect()
+      window.removeEventListener('resize',refresh)
+      if(engine) {
+        engine.world.renderer.domElement.removeEventListener('webglcontextlost',lost)
+        engine.cinema.dispose()
+        engine.world.dispose()
       }
     }
-    window.addEventListener('keydown', handle)
-    document.addEventListener('visibilitychange', visibility)
-    return () => {
-      window.removeEventListener('keydown', handle)
-      document.removeEventListener('visibilitychange', visibility)
+  },[restart])
+
+  useLayoutEffect(()=>{
+    if(engine&&where!=='street')engine.cinema.show(exposure)
+  },[engine,exposure,where])
+  useEffect(()=>{
+    const foreground=()=>sound.foreground(!document.hidden&&document.hasFocus())
+    const escape=()=>sound.foreground(false)
+    window.addEventListener('focus',foreground)
+    window.addEventListener('blur',escape)
+    document.addEventListener('visibilitychange',foreground)
+    const wake=()=>{
+      document.documentElement.classList.toggle('film-asleep',document.hidden)
+      engine?.cinema.refresh()
     }
-  }, [sheet, busy, issue, foley, page, moving, locked, tracking])
-  useEffect(() => {
-    focus.current?.focus({ preventScroll: true })
-  }, [page])
-  function save(row: Saved, continuing = false) {
-    const ok = storeSave(row)
-    if (!ok) saveWarning('本机空间不足。进度暂存于此窗口，请在「我的时间线」导出。')
-    else if (continuing && playing && row.id !== playing.id)
-      saveWarning('已从当前时刻开启新存档。完整旧时间线仍在「我的时间线」里。')
-    else if (!store.error) saveWarning('')
-    setSaves((xs) => [row, ...xs.filter((x) => x.id !== row.id)])
-    load(row)
+    wake()
+    document.addEventListener('visibilitychange',wake)
+    return ()=>{
+      window.removeEventListener('focus',foreground)
+      window.removeEventListener('blur',escape)
+      document.removeEventListener('visibilitychange',foreground)
+      document.removeEventListener('visibilitychange',wake)
+    }
+  },[engine,sound])
+  useEffect(()=>()=>{sound.dispose();submission.current?.abort()},[sound])
+  useEffect(()=>{sound.configure(prefs.sound);writePrefs(prefs)},[sound,prefs])
+  useEffect(()=>{sound.scene(life?actor(life).at:'motel',life?.minute??1096)},[sound,life])
+  useEffect(()=>{
+    if(!support)return
+    const ctrl=new AbortController()
+    catalog(ctrl.signal).then(rows=>{
+      if(ctrl.signal.aborted)return
+      setModels(rows);setWarning('');setTrying(false)
+    },e=>{
+      if(ctrl.signal.aborted)return
+      setModels([]);setTrying(false);setWarning(describe(e))
+    })
+    return ()=>ctrl.abort()
+  },[retry,support])
+  useEffect(()=>{
+    let alive=true
+    void listSaves().then(v=>{
+      if(alive&&!currentRow.current&&v.rows[0]){setRow(v.rows[0]); currentRow.current=v.rows[0]}
+      if(alive&&v.error)say('部分存档暂时无法读取，原文件仍然保留。')
+    })
+    return ()=>{alive=false}
+  },[])
+  useEffect(()=>{
+    if(!notice)return
+    const n=window.setTimeout(()=>say(''),4200)
+    return ()=>window.clearTimeout(n)
+  },[notice])
+
+  useEffect(()=>{
+    if(overlay||where!=='stage'||!life||selection.still||pending||prefs.reduced)return
+    const cut=life.scene.shots[selection.index]
+    if(!cut||selection.index===life.scene.shots.length-1)return
+    const time=Math.min(6200,Math.max(2400,650+(cut.move.length+cut.line.length)*103))
+    const n=window.setTimeout(()=>select(s=>({...s,index:s.index+1})),time+850)
+    return ()=>window.clearTimeout(n)
+  },[life,selection,overlay,where,pending,prefs.reduced])
+  useEffect(()=>{
+    if(!life||where!=='stage'||prefs.reduced)return
+    if(exposure.pose==='call')sound.cue('phone')
+    else if(exposure.pose==='offer')sound.cue(exposure.prop==='keys'?'keys':'paper')
+  },[life,selection.index,where,prefs.reduced,sound,exposure.pose,exposure.prop])
+  function persist(next:Saved){
+    const term=++lastSave.current
+    const task=storeSave(next).then(ok=>{
+      if(lastSave.current===term){unsaved.current=!ok;setFailedSave(!ok)}
+      return ok
+    },()=>{
+      if(lastSave.current===term){unsaved.current=true;setFailedSave(true)}
+      return false
+    })
+    saving.current=task
+    return task
   }
-  function resume(row: Saved, node?: string) {
-    const state = { ...row, book: node ? fork(row.book, node) : row.book, at: Date.now() }
-    const s = recall(state.book)
-    open(undefined)
-    track(false)
-    hold([])
-    fail(undefined)
-    save(state)
-    showServed(s.served || '')
-    write('')
-    setEpoch((n) => n + 1)
-    visit(state.book.nodes.find((n) => n.id === state.book.cursor)?.discovery ? s.scene.site : s.site)
-    show(s.ending ? 'end' : 'scene')
-    foley.enter()
+  async function settleSave(){
+    let active=saving.current
+    while(active){
+      await active
+      if(saving.current===active)break
+      active=saving.current
+    }
+    return !unsaved.current
   }
-  function home() {
-    open(undefined)
-    track(false)
-    show('cover')
-    load(undefined)
-    hold([])
-    write('')
-    walk(undefined)
-    fail(undefined)
-    world.current?.stopMoving()
+  function clearDraftFor(before:Saved,move:Pending){
+    if(move.kind==='join')safeWrite(draftKey(before)+'.join','')
+    else if(move.kind==='go'){
+      if(move.to&&isSite(move.to))forgetTrip(draftKey(before),move.to,move.text)
+    }else if(move.kind!=='wait'&&move.kind!=='later')safeWrite(draftKey(before),'')
   }
-  function enter(id: Site) {
-    world.current?.stopMoving()
-    track(false)
-    visit(id)
-    show('scene')
+  function load(next:Saved){
+    if(submission.current)return
+    setTour(false)
+    setFailure(undefined)
+    showOverlay(null)
+    setRow(next)
+    currentRow.current=next
+    setWhere('stage')
+    setDraft(readDraft(next))
+    select({index:0,still:false,version:0})
+    void persist(next)
   }
-  function go(id: Site) {
-    open(undefined)
-    track(false)
-    if (fallback || id === world.current?.location()) {
-      enter(id)
+  async function guardLeave(intent:Leave,proceed:()=>void){
+    if(leavingGate.current||copying)return
+    const active=currentRow.current
+    if(!active||(intent.kind==='load'&&intent.next.id===active.id)){
+      proceed()
       return
     }
-    show('street')
-    requestAnimationFrame(() => world.current?.go(id))
+    leavingGate.current=true
+    try{
+      const ok=await settleSave()
+      if(ok){proceed();return}
+      setCopyError('')
+      setLeaving(intent)
+      showOverlay('confirm')
+    }finally{leavingGate.current=false}
   }
-  function map() {
-    world.current?.stopMoving()
-    track(false)
-    show(page === 'map' ? 'street' : 'map')
-  }
-  function field() {
-    world.current?.stopMoving()
-    const pt = world.current?.here()
-    atStreet((pt && nearest(pt, 100)?.id) || current?.site || 'yard')
-    open('act')
-  }
-  function investigate() {
-    if (!item) return
-    if (fallback) {
-      open('found')
+  function finishLeave(intent:Leave|null,savedCopy?:Saved){
+    if(!intent||intent.kind==='title'){
+      if(savedCopy){setRow(savedCopy);currentRow.current=savedCopy}
+      setTour(false);setWhere('title');setFailure(undefined);showOverlay(null);sound.cue('rewind')
       return
     }
-    world.current?.stopMoving()
-    track(true)
-    measure(-1)
-    show('street')
-    if (item.site !== world.current?.location()) requestAnimationFrame(() => world.current?.approach())
+    if(intent.kind==='open'){
+      showOverlay(null)
+      void submit(intent.move)
+      return
+    }
+    if(intent.kind==='load'){
+      const next=savedCopy?{...intent.next,at:Math.max(Date.now(),intent.next.at,savedCopy.at+1)}:intent.next
+      if(intent.rolled){
+        if(savedCopy)say('已另存新卷，之前的路全都还在。')
+        sound.cue('switch')
+      }else sound.cue('rewind')
+      load(next)
+      return
+    }
+    clearDraftFor(intent.before,intent.move)
+    if(savedCopy)say('已另存新卷，之前的路全都还在。')
+    const next=savedCopy?{...intent.next,at:Math.max(Date.now(),intent.next.at,savedCopy.at+1)}:intent.next
+    load(next)
+    sound.cue('arrive')
   }
-  function collect() {
-    if (!playing || !game || !item) return
-    const result = discover(game)
-    save(advanceSave(playing, result, item.title), true)
-    open(undefined)
-    track(false)
-    enter(item.site)
-    foley.radio()
+  async function saveAsCopyAndContinue(){
+    const active=currentRow.current
+    if(!active||copying)return
+    setCopying(true)
+    setCopyError('')
+    try{
+      const copy=copySave(active)
+      const ok=await storeSave(copy)
+      if(!ok){
+        setCopyError('仍未能写入本机。请先导出进度，或清理空间后再试。')
+        return
+      }
+      lastSave.current++
+      saving.current=Promise.resolve(true)
+      unsaved.current=false
+      setFailedSave(false)
+      const action=leaving
+      setLeaving(null)
+      finishLeave(action,copy)
+    }catch{
+      setCopyError('仍未能写入本机。请先导出进度，或清理空间后再试。')
+    }finally{setCopying(false)}
+  }
+  function leaveWithoutCopy(){
+    if(copying)return
+    const action=leaving
+    setLeaving(null)
+    setCopyError('')
+    if(!action||action.kind==='title'){
+      setTour(false);setWhere('title');setFailure(undefined);showOverlay(null);sound.cue('rewind')
+      return
+    }
+    lastSave.current++
+    saving.current=Promise.resolve(true)
+    unsaved.current=false
+    setFailedSave(false)
+    finishLeave(action)
+  }
+  function edit(v:Draft) {
+    setFailure(undefined)
+    setDraft(v)
+    if(here&&row)safeWrite(draftKey(row),v.text||v.to||v.item?JSON.stringify(v):'')
+  }
+  function compose(v:Partial<Draft>) {
+    setWhere('stage')
+    showOverlay(null)
+    edit(combine(draft,v))
+    window.requestAnimationFrame(()=>{
+      const input=writing.current
+      input?.focus()
+      input?.setSelectionRange(input.value.length,input.value.length)
+    })
+    sound.cue(v.kind==='call'?'phone':'take')
+  }
+  function open(which:Overlay,id?:string) {
+    if(submission.current)return
+    sound.click()
+    focusPerson(id)
+    if(which==='join'&&row)setEntrant(safeRead(draftKey(row)+'.join').slice(0,inputLimit))
+    showOverlay(which)
+  }
+  function close() {
+    if(copying)return
+    sound.click()
+    if(overlay==='confirm'){setLeaving(null);setCopyError('')}
+    if(overlay==='library'&&where==='title'&&!failedSave) {
+      const previous=currentRow.current
+      void listSaves().then(data=>{
+        if(currentRow.current===previous&&!data.error){
+          const last=data.rows[0]||null
+          currentRow.current=last;setRow(last)
+        }
+      })
+    }
+    showOverlay(null)
+  }
+  function saveCopy(){
+    if(row)void downloadBook(row.book).catch(()=>say('导出未完成，请重新选择保存位置。'))
   }
   function cancel() {
-    const pending = turn.current
-    if (!pending) return
-    pending.abort()
-    turn.current = null
+    const op=submission.current
+    if(!op)return
+    submission.current=null
+    op.abort()
+    sound.cue('hangup')
+    setPending(null)
+    setFailure(undefined)
+    select(s=>({...s,still:true}))
   }
-  async function send(job: Attempt, local = false) {
-    if (turn.current) return
-    const controller = new AbortController()
-    turn.current = controller
-    const { state: s, action: a } = job
-    const remote = (magpie || job.action.kind === 'sequel') && !local
-    fail(undefined)
-    pending(job)
-    open(undefined)
-    if (a.kind === 'open') foley.enter()
-    else foley.radio()
-    try {
-      if (remote && !models.length) throw Error('暂时连不上本机喜鹊。请在设置里刷新列表，或选本地推演。')
-      const answer = remote
-        ? await direct(s, a, prefs.model, controller.signal)
-        : { frame: localFrame(s, a), served: '' }
-      if (controller.signal.aborted || turn.current !== controller) return
-      const result = { ...settle(s, a, answer.frame, remote ? 'llm' : 'local'), served: answer.served }
-      if (a.kind === 'sequel') {
-        setEpoch((n) => n + 1)
-        hold([])
-        write('')
+  async function submit(move:Pending) {
+    if(submission.current || (move.kind!=='open' && !move.text.trim()))return
+    if(!model) {
+      open('settings')
+      return
+    }
+    const before=move.kind==='open'?null:row
+    const story=before?current(before.book):null
+    const ctrl=new AbortController()
+    submission.current=ctrl
+    showOverlay(null)
+    if(where==='street')setWhere('stage')
+    if(move.kind==='open')sound.enter()
+    else sound.cue(move.kind==='go'?'door':move.kind==='call'?'phone':move.kind==='later'?'switch':'turn')
+    setFailure(undefined)
+    setPending(move)
+    const timer=window.setTimeout(()=>{
+      if(submission.current===ctrl){
+        submission.current=null
+        ctrl.abort()
+        setFailure({message:'这次等得有些久。你的输入还在。',last:move})
+        setPending(null)
       }
-      if (a.kind === 'open') {
-        save({ id: key(), book: newBook(result, key()), at: Date.now() })
-        hold([])
-      } else if (playing) {
-        save(advanceSave(playing, result), true)
+    },47000)
+    try{
+      const {life:next,served}=await direct(story,move,model.id,ctrl.signal)
+      if(submission.current!==ctrl||ctrl.signal.aborted)return
+      const updated=before?advanceSave(before,next,move,served):newSave(next,served)
+      if(before&&updated.id!==before.id){
+        const ok=await settleSave()
+        if(submission.current!==ctrl||ctrl.signal.aborted)return
+        if(!ok){
+          submission.current=null
+          setPending(null)
+          setCopyError('')
+          setLeaving({kind:'rollover',next:updated,before,move})
+          showOverlay('confirm')
+          return
+        }
+        say('已另存新卷，之前的路全都还在。')
       }
-      if (a.signal) hold((xs) => xs.filter((x) => x !== a.site))
-      showServed(answer.served)
-      visit(result.site)
-      show(result.ending ? 'end' : 'scene')
-      if (a.kind === 'free' && a.label === draft.trim()) write('')
-      foley.radio()
-    } catch (e) {
-      if (!controller.signal.aborted) {
-        const message =
-          e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message)
-            ? e.message
-            : '回信未能完整读出，请重试或换一个模型。'
-        fail({ why: message, job })
+      submission.current=null
+      if(move.kind==='open'){
+        safeWrite('entry','')
+        writeOpening('')
+      } else if(before) clearDraftFor(before,move)
+      setPending(null)
+      load(updated)
+      sound.cue('arrive')
+    }catch(e){
+      if(submission.current!==ctrl||ctrl.signal.aborted)return
+      submission.current=null
+      setPending(null)
+      setFailure({message:describe(e),last:move})
+    }finally{window.clearTimeout(timer)}
+  }
+  function begin(){
+    if(trying||submission.current)return
+    if(!model){open('settings');return}
+    const move:Opening={kind:'open',text:opening.trim(),...(chosen!==null?{look:chosen}:{})}
+    void guardLeave({kind:'open',move},()=>{void submit(move)})
+  }
+  function take(id:string) {
+    if(!life||!row||pending||submission.current)return
+    try{
+      const other=inhabit(life,id)
+      const move={kind:'switch' as const,to:id,text:'改演'+actor(other).name}
+      const next=advanceSave(row,other,move,'')
+      if(next.id!==row.id){
+        void guardLeave({kind:'load',next,rolled:true},()=>{
+          say('已另存新卷，之前的路全都还在。')
+          sound.cue('switch')
+          load(next)
+        })
+        return
       }
-    } finally {
-      if (turn.current === controller) {
-        turn.current = null
-        pending(undefined)
+      sound.cue('switch')
+      load(next)
+    }catch(e){say(describe(e))}
+  }
+  function recall(){
+    if(!row||!here?.parent||submission.current)return
+    sound.cue('rewind')
+    load({...row,at:Math.max(row.at+1,Date.now()),book:forkAt(row.book,here.parent)})
+  }
+  function street(){
+    if(pending)return
+    engine?.cinema.pause()
+    sound.cue('door')
+    setTour(where==='title')
+    setWhere('street')
+    showOverlay(null)
+  }
+  function exitStreet(){
+    setWhere(tour?'title':'stage')
+    setTour(false)
+    sound.cue('door')
+  }
+  function go(id:Site,extra?:string){
+    if(!life)return
+    try{
+      void submit({kind:'go',text:tripText(id,extra),to:id})
+    }catch(e){say(describe(e))}
+  }
+  function back(){
+    if(pending||submission.current)return
+    void guardLeave({kind:'title'},()=>{
+      setTour(false);setWhere('title');setFailure(undefined);showOverlay(null);sound.cue('rewind')
+    })
+  }
+  function change(p:Prefs) {
+    if(prefs.sound!==p.sound) sound.set(p.sound)
+    preferences(p)
+  }
+  const mute=()=>change({...prefs,sound:!prefs.sound})
+  useEffect(()=>{
+    function key(e:KeyboardEvent) {
+      if(e.metaKey||e.ctrlKey||e.altKey||e.isComposing||overlay||e.repeat||where==='street')return
+      if(e.key==='Escape'&&pending){cancel();return}
+      if(pending||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLInputElement||e.target instanceof HTMLSelectElement)return
+      const k=e.key.toLowerCase()
+      if(e.target instanceof HTMLButtonElement && e.key===' ')return
+      if (k==='m')street()
+      else if(k==='?')open('how')
+      else if(k==='t')open(life?'history':'library')
+      else if(life) {
+        if(k==='r')open('people')
+        else if(k==='escape')open('settings')
+        else if(!life.ended) {
+          if(k===' '||k==='/'){e.preventDefault();writing.current?.focus()}
+          else if(/^[123]$/.test(k)&&!draft.text&&!draft.to&&!draft.item) {
+            if(!document.querySelector('.your-turn .moves'))return
+            const text=life.scene.options[Number(k)-1]
+            if(text)void submit({kind:'act',text})
+          }
+        }
       }
     }
-  }
-  function start(era: Era, who: Identity) {
-    const s = boot(era, who, crypto.getRandomValues(new Uint32Array(1))[0])
-    void send({ state: s, action: { site: s.site, label: '以' + who.job + '的身份来到街区', kind: 'open' } })
-  }
-  function stopWait() {
-    cancel()
-    pending(undefined)
-  }
-  const status = magpie ? modelLabel || connection || '未连接' : '本地推演'
-  const modal = sheet ? (
-    <Dialog key={sheet} title={titles[sheet]} dismiss={() => open(undefined)} wide={sheet === 'log'}>
-      {sheet === 'settings' && (
-        <Settings
-          models={models}
-          prefs={prefs}
-          onChange={change}
-          reload={refresh}
-          served={served}
-          connection={connection}
-          canHome={inPlay}
-          home={home}
-          quit={() => open(undefined)}
-        />
-      )}
-      {sheet === 'help' && <Help />}
-      {sheet === 'log' && playing && (
-        <Log
-          book={playing.book}
-          recallAt={(id) => resume(playing, id)}
-          go={go}
-          openSaves={() => open('archive')}
-        />
-      )}
-      {sheet === 'archive' && (
-        <Archive
-          rows={saves}
-          resume={resume}
-          onImport={(s) => resume(s)}
-          remove={(id) => {
-            if (!forget(id)) {
-              saveWarning('未能删除，请检查设备存储。')
-              return
-            }
-            setSaves((rows) => rows.filter((row) => row.id !== id))
-            if (playing?.id === id) home()
-          }}
-        />
-      )}
-      {sheet === 'act' && game && (
-        <form
-          className="field-form"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (draft.trim())
-              void send({ state: game, action: { kind: 'free', label: draft.trim(), site: street, street: true } })
-          }}
-        >
-          <div className="stamp">
-            <Icon name="pin" size={16} />
-            {place(street).title}附近
-          </div>
-          <h3>{game.identity.job}</h3>
-          <p>{game.identity.aim}</p>
-          <textarea
-            aria-label="在街上采取行动"
-            maxLength={280}
-            rows={4}
-            placeholder="你可以做任何尝试，说出计划、找人或改变目的地……"
-            value={draft}
-            onChange={(e) => write(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                e.currentTarget.form?.requestSubmit()
-              }
-            }}
-          />
-          <button className="primary" disabled={!draft.trim()}>
-            执行 · {price(game, { kind: 'free', label: draft, site: street })} 分钟 <Icon name="arrow" size={19} />
-          </button>
-        </form>
-      )}
-      {sheet === 'found' && item && (
-        <div className="found">
-          <span className="stamp">
-            {{ key: '钥匙', note: '手写记录', photo: '照片', tape: '录音带' }[item.kind]} · 现场物证
-          </span>
-          <h3>{item.title}</h3>
-          <p>{item.meaning}</p>
-          <small>收下后会记入旁证，影响接下来的剧情。</small>
-          <button className="primary" onClick={collect}>
-            收进手记 <Icon name="bag" size={17} />
-          </button>
-        </div>
-      )}
-      {sheet === 'tune' && current && (
-        <Tuner
-          sound={prefs.sound}
-          site={site}
-          seed={current.seed}
-          done={() => {
-            hold((xs) => [...xs, site])
-            open(undefined)
-            foley.radio()
-          }}
-          noise={(a) => foley.tune(a)}
-        />
-      )}
-    </Dialog>
-  ) : null
-  const control: World['control'] = (a) => world.current?.control(a)
-  return (
-    <main
-      className={
-        'abq mode-' +
-        page +
-        (wait ? ' thinking' : '') +
-        (prefs.reduced ? ' reduced' : '') +
-        (fallback ? ' no-gl' : '')
-      }
-      ref={focus}
-      tabIndex={-1}
-      aria-label={names[page]}
-      onPointerDown={(e) => {
-        if ((e.target as HTMLElement).closest('button')) foley.click()
-        else foley.start()
-      }}
-    >
-      <div ref={host} className="world" />
-      <div className="film" aria-hidden="true" />
-      {fallback && <div className="gl-alert">当前设备没有启用 3D 渲染，可通过地图继续。</div>}
-      {page === 'cover' && <Mast />}
-      {page !== 'end' && (
-        <nav className="top-nav" aria-label="游戏工具">
-          {game && (
-            <>
-              <button
-                className="navbtn"
-                aria-label={page === 'map' ? '关闭地图' : '街区地图'}
-                title="街区地图 (M)"
-                onClick={map}
-              >
-                <Icon name={page === 'map' ? 'x' : 'map'} />
-              </button>
-              <button className="navbtn" aria-label="随身手记" title="随身手记" onClick={() => open('log')}>
-                <Icon name="book" />
-              </button>
-            </>
-          )}
-          {!inPlay && (
-            <button className="bare status" aria-label={'AI 设置 · ' + status} onClick={() => open('settings')}>
-              <i className={magpie && modelLabel ? 'active' : ''} />
-              <span>{status}</span>
-            </button>
-          )}
-          {!game && (
-            <button className="navbtn" aria-label="我的时间线" title="我的时间线" onClick={() => open('archive')}>
-              <Icon name="save" size={19} />
-            </button>
-          )}
-          <button className="navbtn helpbtn" title="怎么玩" aria-label="怎么玩" onClick={() => open('help')}>
-            <Icon name="help" />
-          </button>
-          <button
-            className="navbtn soundbtn"
-            title={prefs.sound ? '静音' : '打开声音'}
-            aria-label={prefs.sound ? '静音' : '打开声音'}
-            onClick={() => change({ sound: !prefs.sound })}
-          >
-            <Icon name={prefs.sound ? 'sound' : 'mute'} />
-          </button>
-          <button className="navbtn" title="游戏设置" aria-label="游戏设置" onClick={() => open('settings')}>
-            <Icon name="gear" />
-          </button>
-        </nav>
-      )}
-      {page === 'cover' && (
-        <Cover
-          ready={ready || fallback}
-          start={() => show('create')}
-          newest={saves[0]}
-          resume={resume}
-          archive={() => open('archive')}
-          control={control}
-        />
-      )}
-      {page === 'create' && (
-        <Create preview={see} back={home} busy={busy} connected={magpie} onStart={start} era={current?.era} />
-      )}
-      {game && page !== 'end' && (
-        <HUD
-          state={game}
-          near={near}
-          moving={moving}
-          phase={page}
-          map={map}
-          enter={enter}
-          go={go}
-          open={(k) => (k === 'act' ? field() : open(k))}
-          control={control}
-          frozen={locked}
-          fallback={fallback}
-          range={range}
-          tracking={tracking}
-          cancelTrack={() => enter(site)}
-          approach={() => world.current?.approach()}
-          stay={() => world.current?.stopMoving()}
-        />
-      )}
-      {game && page === 'scene' && (
-        <Scene
-          key={site + game.turn + epoch}
-          state={game}
-          site={site}
-          close={() => show('street')}
-          open={open}
-          command={(action) => void send({ state: game, action })}
-          signal={signals.includes(site)}
-          go={go}
-          pending={busy}
-          text={draft}
-          setText={write}
-          served={game.served || served}
-          track={investigate}
-        />
-      )}
-      {game?.ending && page === 'end' && (
-        <Ending
-          key={epoch}
-          state={game}
-          open={open}
-          home={home}
-          again={() => show('create')}
-          continueCase={
-            magpie
-              ? () =>
-                  void send({
-                    state: game,
-                    action: { kind: 'sequel', label: '从这条时间线继续下一章', site: game.site },
-                  })
-              : undefined
-          }
-        />
-      )}
-      {saveError && (
-        <div role="alert" className="save-warning">
-          {saveError}
-          <button className="bare close" aria-label="关闭提示" onClick={() => saveWarning('')}>
-            <Icon name="x" size={15} />
-          </button>
-        </div>
-      )}
-      {modal}
-      {wait && (
-        <Dialog title={wait.action.kind === 'open' ? '正在接入现场' : '等待下一幕'} dismiss={stopWait} floating>
-          <div className="waiting" aria-live="polite">
-            <div className="wave" aria-hidden="true">
-              {Array.from({ length: 28 }, (_, i) => (
-                <i key={i} style={{ animationDelay: -i * 0.157 + 's' }} />
-              ))}
-            </div>
-            <div>
-              <small>
-                {place(wait.action.site).title} · {status}
-              </small>
-              <p>{wait.action.label}</p>
-            </div>
-            <button className="bare" onClick={stopWait}>
-              取消
-            </button>
-          </div>
-        </Dialog>
-      )}
-      {issue && !sheet && (
-        <Dialog title="时间停在原处" dismiss={() => fail(undefined)}>
-          <div className="retry">
-            <p role="alert">{issue.why}</p>
-            <small>没有扣除剧情时间，之前的进度还在。重试会再次调用模型。</small>
-            <button className="primary" onClick={() => void send(issue.job)}>
-              重新推演 <Icon name="rotate" size={18} />
-            </button>
-            <div>
-              <button className="link" onClick={() => open('settings')}>
-                更换模型
-              </button>
-              {issue.job.action.kind !== 'sequel' && (
-                <button className="link" onClick={() => void send(issue.job, true)}>
-                  这一步用本地推演
-                </button>
-              )}
-            </div>
-          </div>
-        </Dialog>
-      )}
-    </main>
-  )
+    window.addEventListener('keydown',key)
+    return ()=>window.removeEventListener('keydown',key)
+  })
+  const failureUI=failure?<Failure issue={failure.message} retry={failure.last?()=>void submit(failure.last!):undefined}
+    choose={()=>open('settings')} close={()=>setFailure(undefined)}/>:null
+  return <div className={'film '+where+(prefs.reduced?' reduce':'')+(!engine?' no-stage':'')}>
+    <div className="screen" ref={ref} aria-hidden="true"/>
+    {where!=='street'&&<div className="vignette"/>}
+    {where==='title'&&<Prologue text={opening} edit={t=>{setFailure(undefined);writeOpening(t);safeWrite('entry',t)}}
+      model={model?.label||''} online={!!model} trying={trying} start={begin}
+      recent={here?.life||null} play={()=>{if(row){sound.enter();load(row)}}}
+      appearance={chosen??-1} pick={n=>{sound.click();pick(n)}} open={open} busy={!!pending} cancel={cancel}
+      sound={prefs.sound} mute={mute} street={street} failure={failureUI}/>}
+    {where==='stage'&&row&&here&&life&&<Theatre here={here} cinema={engine?.cinema} open={open} street={street} back={back}
+      pending={pending} cancel={cancel} sound={prefs.sound} mute={mute} selected={selection.index}
+      focus={index=>{sound.click();select(s=>({index,still:true,version:s.version+1}))}} cutKey={here.id}
+      recall={recall} canRecall={!!here.parent} edit={edit} draft={draft} compose={compose} act={submit} writing={writing}
+      failure={failureUI} freshNews={!!life.ripple&&life.ripple!==prev?.ripple}
+      isFork={row.book.nodes.some(n=>n.parent===here.id)} saveError={failedSave} exportNow={saveCopy}/>}
+    {where==='street'&&!engine&&<button className="film-notice" type="button" onClick={exitStreet}>正在打开街区 · 返回</button>}
+    {where==='street'&&engine&&<engine.City world={engine.world} look={chosenLook} life={life}
+      draftID={life&&row?draftKey(row):undefined} onBack={exitStreet} onPerson={id=>open('people',id)}
+      reduced={prefs.reduced} busy={!!pending||!!overlay} sound={sound} onGo={go}/>}
+    {overlay==='settings'&&<Preferences prefs={prefs} models={models} trying={trying} served={where==='title'?'':here?.model||''}
+      active={activeModel} refresh={()=>{setTrying(true);bump(n=>n+1)}} warning={warning} close={close} change={change}/>}
+    {overlay==='join'&&life&&row&&<EnterHere life={life} opening={entrant}
+      edit={v=>{setEntrant(v);safeWrite(draftKey(row)+'.join',v)}} close={close}
+      submit={()=>void submit({kind:'join',text:entrant.trim()})}/>}
+    {overlay==='how'&&<Help close={close}/>}
+    {overlay==='casting'&&<Casting choice={chosen??-1} pick={pick} cinema={engine?.cinema} close={close}/>}
+    {(overlay==='library'||overlay==='history')&&<Timeline row={where==='title'&&!failedSave?null:row}
+      cinema={engine?.cinema} initial={overlay}
+      onLoad={save=>void guardLeave({kind:'load',next:save},()=>{sound.cue('rewind');load(save)})} onClose={close}/>}
+    {life&&overlay&&['people','contact','self','air','clock','things'].includes(overlay)&&
+      <LifeSheet key={overlay} overlay={overlay} life={life} cinema={engine?.cinema} close={close} person={person}
+        takeover={take} open={open} compose={compose} submit={submit}/>}
+    {overlay==='confirm'&&<Sheet title="先留一份进度" close={close}>
+      <p>{leaving?.kind==='rollover'||(leaving?.kind==='load'&&leaving.rolled)
+        ?'这一卷已满，需要自动分卷，但原卷未能写入本机。可以先另存一份独立副本，或导出后再继续。'
+        :'当前进度未能写入本机。可以先另存一份独立副本，或导出后再离开。'}</p>
+      {copyError&&<p className="alert-line" role="alert">{copyError}</p>}
+      <button type="button" className="paper-primary" disabled={copying} onClick={()=>void saveAsCopyAndContinue()}>
+        {copying?'正在保存副本…':'另存副本并继续'}
+      </button>
+      <div className="model-box">
+        <button type="button" className="paper-link" disabled={copying} onClick={saveCopy}>导出进度</button>
+        <button type="button" className="paper-link" disabled={copying} onClick={leaveWithoutCopy}>
+          {leaving?.kind==='title'?'回封面，保留这次进度直到下一局':'不保存副本，直接继续'}
+        </button>
+        <button type="button" className="paper-link" disabled={copying} onClick={close}>取消离开</button>
+      </div>
+    </Sheet>}
+    {renderIssue&&<button type="button" className="render-fix" onClick={()=>{setEngine(undefined);report('');setWhere(life?'stage':'title');setRestart(r=>r+1)}}>
+      {renderIssue} <Icon name="rotate" size={17}/> 重载画面</button>}
+    {notice&&<div className="film-notice" role="status">{notice}</div>}
+  </div>
 }

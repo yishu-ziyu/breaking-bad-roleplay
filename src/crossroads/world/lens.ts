@@ -4,6 +4,8 @@ import { blocks } from './buildings.ts'
 import { scenery } from './props.ts'
 import { motorPool } from './vehicles.ts'
 import { disposeTree } from './kit.ts'
+import { outskirts } from './outskirts.ts'
+import { atmosphere } from './air.ts'
 
 export function district(container: HTMLElement) {
   const renderer = new T.WebGLRenderer({
@@ -48,12 +50,14 @@ export function district(container: HTMLElement) {
   const lots = blocks(scene)
   const street = scenery(scene)
   const fleet = motorPool(scene)
+  const expandTown = outskirts(scene)
+  const animateSky = atmosphere(scene)
   const v = new T.Vector3()
   const cut = { value: new T.Vector3(0, 0, 1000) }
   const eye = { value: new T.Vector3(0, 0, 1000) }
   // Keep façades intact while gently opening a small aperture directly over the player.
   const prepared = new Set<T.Material>()
-  for (const group of [...Object.values(lots), street, ...fleet.still, scene.getObjectByName('lines')!]) {
+  for (const group of [...Object.values(lots), ...Object.values(expandTown.lots), expandTown.region, street, ...fleet.still, scene.getObjectByName('lines')!]) {
     group.traverse((o) => {
       if (!(o instanceof T.Mesh) || !(o.material instanceof T.MeshStandardMaterial)) return
       const m = o.material as T.MeshStandardMaterial
@@ -94,6 +98,8 @@ export function district(container: HTMLElement) {
   function focus(pos?: T.Vector3, npc?: T.Vector3) {
     person = pos
     lookAtNpc = npc
+    if(!pos) cut.value.set(0,0,1000)
+    if(!npc) eye.value.set(0,0,1000)
   }
   function draw(
     x: number,
@@ -149,5 +155,5 @@ export function district(container: HTMLElement) {
     renderer.forceContextLoss()
     canvas.remove()
   }
-  return { camera, scene, renderer, software, sky, back, sun, lots, shadow, fleet, draw, resize, dispose, focus }
+  return { camera, scene, renderer, software, sky, back, sun, lots, shadow, fleet, draw, resize, dispose, focus, expandTown, animateSky }
 }

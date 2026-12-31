@@ -1,110 +1,275 @@
-import { append, decodeBook, maxMoments, newBook, recall } from './story.ts'
-import type { Book, State } from './story.ts'
+import { check, object, utf8 } from './data.ts'
+import type { Decision, Life } from './life.ts'
+import { archiveBytes, begin, branch, current, entry, maxMoments, restore } from './time.ts'
+import type { Book } from './time.ts'
 
-const prefix = 'abq.before-dark.v1.'
+const prefix = 'abq.before-dark.v2.'
+const storyPrefix = prefix + 'story.'
+const storeName = 'volumes'
 export type Saved = { id: string; at: number; book: Book }
-export type Prefs = { sound: boolean; reduced: boolean; model: string; mode: 'local' | 'llm' }
+export type Prefs = { sound: boolean; reduced: boolean; model: string }
 export const key = () =>
-  crypto.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(16).slice(2)
+  globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(16).slice(2)
+
+const draftPrefix = (id: string) => 'draft.' + id + '.'
+export const draftKey = (row: Saved) => draftPrefix(row.id) + row.book.cursor
+
 export function readPrefs(): Prefs {
-  const fallback: Prefs = {
+  const defaults = {
     sound: true,
-    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    reduced: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
     model: '',
-    mode: 'llm',
   }
   try {
-    const v = JSON.parse(localStorage.getItem(prefix + 'prefs') || '{}')
+    const raw = object(JSON.parse(localStorage.getItem(prefix + 'prefs') || '{}'))
     return {
-      sound: typeof v.sound === 'boolean' ? v.sound : fallback.sound,
-      reduced: typeof v.reduced === 'boolean' ? v.reduced : fallback.reduced,
-      model: typeof v.model === 'string' ? v.model : '',
-      mode: v.mode === 'local' ? 'local' : 'llm',
+      sound: typeof raw.sound === 'boolean' ? raw.sound : defaults.sound,
+      reduced: typeof raw.reduced === 'boolean' ? raw.reduced : defaults.reduced,
+      model: typeof raw.model === 'string' && raw.model.length <= 220 ? raw.model : '',
     }
   } catch {
-    return fallback
+    return defaults
   }
 }
-export function writePrefs(p: Prefs) {
+export function writePrefs(prefs: Prefs) {
   try {
-    localStorage.setItem(prefix + 'prefs', JSON.stringify(p))
+    localStorage.setItem(prefix + 'prefs', JSON.stringify(prefs))
   } catch {
-    /* private browsing */
+    /* Private browsing may block preferences. */
   }
 }
-export function listSaves() {
+
+export function newSave(life: Life, model: string): Saved {
+  return { id: key(), at: Date.now(), book: begin(life, key(), model) }
+}
+const fits = (s: string) => s.length <= archiveBytes && utf8(s) <= archiveBytes
+function encode(book: Book) {
+  const data = JSON.stringify(book)
+  check(fits(data), '文件太大了。')
+  return data
+}
+export function advanceSave(row: Saved, life: Life, decision: Decision, model: string): Saved {
+  const at = Math.max(Date.now(), row.at + 1)
+  const id = key()
+  if (row.book.nodes.length < maxMoments) {
+    const book = branch(row.book, life, id, decision, model)
+    if (fits(JSON.stringify(book))) return { ...row, at, book }
+  }
+  // Continue precisely where play resumed. The old volume and all its other
+  // futures stay intact, including the model that authored the fork point.
+  const origin = entry(row.book)
+  const b = begin(current(row.book), key(), origin.model)
+  return { id: key(), at, book: branch(b, life, id, decision, model) }
+}
+export function importBook(content: string): Saved {
+  const book = restore(content)
+  // Round-tripping can expand missing optionals and escaped Unicode.
+  encode(book)
+  return { id: 'copy-' + key(), at: Date.now(), book }
+}
+export function copySave(row: Saved): Saved {
+  const book = restore(encode(row.book))
+  let id = key()
+  while (id === row.id) id = key()
+  return { id, at: row.at, book }
+}
+export async function downloadBook(book: Book): Promise<void> {
+  const data = encode(restore(encode(book)))
+  const bridge = (
+    window.webkit?.messageHandlers as
+      { archive?: { postMessage: (s: string) => Promise<{ saved: boolean }> } } | undefined
+  )?.archive
+  if (bridge) {
+    const result = await bridge.postMessage(data)
+    if (!result?.saved) throw new DOMException('已取消导出', 'AbortError')
+    return
+  }
+  const link = document.createElement('a')
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+  link.href = url
+  link.download = 'ABQ-' + new Date().toISOString().slice(0, 10) + '.json'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 3000)
+}
+
+// No replacement by last-writer-wins. A second window can author its own
+// branch, but it cannot erase another or rewrite a shared past.
+export function together(stored: Saved, incoming: Saved): Saved {
+  check(stored.id === incoming.id && stored.book.nodes[0].id === incoming.book.nodes[0].id)
+  const seen = new Map(stored.book.nodes.map((m) => [m.id, m]))
+  const additions = incoming.book.nodes.filter((m) => {
+    const existing = seen.get(m.id)
+    if (!existing) return true
+    check(JSON.stringify(existing) === JSON.stringify(m), '两个版本在同一刻留下了不同的记录。')
+    return false
+  })
+  const nodes = [...stored.book.nodes, ...additions]
+  check(nodes.length <= maxMoments)
+  const book = { ...incoming.book, nodes }
+  encode(book)
+  return { ...incoming, book }
+}
+
+type Stored = { at: number; data: string } | { removed: true }
+function read(id: string, value: unknown): Saved | null {
+  check(/^[a-z0-9_-]{1,86}$/i.test(id))
+  if (value === undefined) return null
+  const item = object(value)
+  if (item.removed === true) return null
+  check(typeof item.at === 'number' && Number.isSafeInteger(item.at) && item.at >= 0 && item.at < 8.64e15)
+  check(typeof item.data === 'string')
+  return { id, at: item.at, book: restore(item.data) }
+}
+
+function reconcile(id: string, value: unknown, candidate: Saved | null, confirmed?: Saved): Stored {
+  const previous = read(id, value)
+  if (!candidate) {
+    check(previous)
+    if (confirmed)
+      check(
+        confirmed.id === id &&
+          previous.at === confirmed.at &&
+          encode(previous.book) === encode(restore(encode(confirmed.book))),
+      )
+    // Only a tombstone survives. An in-flight save cannot bring the story back.
+    return { removed: true }
+  }
+  check(previous || value === undefined)
+  let result = candidate
+  if (previous) {
+    result = together(previous, candidate)
+    const changed = result.book.nodes.length > previous.book.nodes.length
+    // A later trip back in time is intentional even if a different window
+    // knows more moments. Never select an older background write over it.
+    const behind = previous.at > candidate.at ||
+      (previous.at === candidate.at && !changed && previous.book.nodes.length > candidate.book.nodes.length)
+    if (behind) result = { id, at: previous.at, book: { ...result.book, cursor: previous.book.cursor } }
+  }
+  return { at: result.at, data: encode(result.book) }
+}
+function connect(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(prefix + 'library', 1)
+    let blocked = false
+    req.onupgradeneeded = () => req.result.createObjectStore(storeName)
+    req.onsuccess = () => {
+      const db = req.result
+      db.onversionchange = () => db.close()
+      if (blocked) db.close()
+      else resolve(db)
+    }
+    req.onblocked = () => {
+      blocked = true
+      reject(new Error('存档正在其他窗口中使用。'))
+    }
+    req.onerror = () => reject(req.error)
+  })
+}
+async function database(kind: IDBTransactionMode, work: (store: IDBObjectStore) => void) {
+  const db = await connect()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(storeName, kind, { durability: kind === 'readwrite' ? 'strict' : 'default' })
+      tx.onabort = () => reject(tx.error ?? new Error('存档失败。'))
+      tx.oncomplete = () => resolve()
+      work(tx.objectStore(storeName))
+    })
+  } finally {
+    db.close()
+  }
+}
+
+// File-only viewers with no IndexedDB can still use localStorage. Once
+// IndexedDB exists we never silently switch stores after a failed write.
+async function update(id: string, candidate: Saved | null, confirmed?: Saved): Promise<boolean> {
+  try {
+    if (!/^[a-z0-9_-]{1,86}$/i.test(id)) return false
+    if (typeof indexedDB === 'undefined') {
+      const apply = () => {
+        const raw = localStorage.getItem(storyPrefix + id)
+        const result = reconcile(id, raw == null ? undefined : JSON.parse(raw), candidate, confirmed)
+        localStorage.setItem(storyPrefix + id, JSON.stringify(result))
+        return true
+      }
+      if (globalThis.navigator?.locks) return await navigator.locks.request(storyPrefix + id, apply)
+      return apply()
+    }
+    await database('readwrite', (store) => {
+      const request = store.get(id)
+      request.onsuccess = () => {
+        try {
+          store.put(reconcile(id, request.result, candidate, confirmed), id)
+        } catch {
+          store.transaction.abort()
+        }
+      }
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+export async function storeSave(row: Saved): Promise<boolean> {
+  try {
+    const verified = read(row.id, { at: row.at, data: encode(row.book) })
+    if (!verified) return false
+    return await update(verified.id, verified)
+  } catch {
+    return false
+  }
+}
+export async function forget(id: string, confirmed?: Saved) {
+  const deleted = await update(id, null, confirmed)
+  if (!deleted) return false
+  try {
+    const start = prefix + 'notebook.' + draftPrefix(id)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k?.startsWith(start)) localStorage.removeItem(k)
+    }
+  } catch {
+    /* Storage for unsent drafts may be disabled independently. */
+  }
+  return true
+}
+
+export async function listSaves() {
   const rows: Saved[] = []
   let error = false
+  const add = (id: string, raw: unknown) => {
+    try {
+      const row = read(id, raw)
+      if (row) rows.push(row)
+    } catch {
+      error = true
+    }
+  }
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i)
-      if (!k?.startsWith(prefix + 'story.')) continue
-      try {
-        const save = JSON.parse(localStorage.getItem(k)!)
-        const book = decodeBook(JSON.stringify(save.book))
-        if (Number.isFinite(save.at)) rows.push({ book, id: k.slice((prefix + 'story.').length), at: save.at })
-      } catch {
-        error = true
+    if (typeof indexedDB === 'undefined') {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (!k?.startsWith(storyPrefix)) continue
+        try {
+          add(k.slice(storyPrefix.length), JSON.parse(localStorage.getItem(k) ?? ''))
+        } catch {
+          error = true
+        }
       }
+    } else {
+      await database('readonly', (store) => {
+        const cursor = store.openCursor()
+        cursor.onsuccess = () => {
+          if (!cursor.result) return
+          add(String(cursor.result.primaryKey), cursor.result.value)
+          cursor.result.continue()
+        }
+      })
     }
   } catch {
     error = true
   }
-  return { rows: rows.sort((a, b) => b.at - a.at), error }
-}
-// The same ceiling is used by the archive, import and export. Leave room
-// below the native bridge limit for metadata, even when names use multibyte text.
-export const archiveBytes = 4_000_000
-const fits = (data: string) => new TextEncoder().encode(data).byteLength <= archiveBytes
-export function advanceSave(row: Saved, state: State, discovery?: string): Saved {
-  const at = Date.now()
-  const moment = key()
-  if (row.book.nodes.length < maxMoments) {
-    const book = append(row.book, state, moment, discovery)
-    if (fits(JSON.stringify(book))) return { ...row, at, book }
-  }
-  // Continue from the exact fork point, retaining the full original in the library.
-  const start = newBook(recall(row.book), key())
-  return { id: key(), at, book: append(start, state, moment, discovery) }
-}
-export function storeSave(s: Saved) {
-  try {
-    if (s.book.nodes.length > maxMoments) return false
-    const data = JSON.stringify(s.book)
-    if (!fits(data)) return false
-    decodeBook(data)
-    localStorage.setItem(prefix + 'story.' + s.id, JSON.stringify({ at: s.at, book: s.book }))
-    return true
-  } catch {
-    return false
-  }
-}
-export function forget(id: string) {
-  try {
-    localStorage.removeItem(prefix + 'story.' + id)
-    return true
-  } catch {
-    return false
-  }
-}
-export function importBook(content: string): Saved {
-  if (!fits(content)) throw Error('存档太大，无法在本机读取。')
-  const book = decodeBook(content)
-  if (!fits(JSON.stringify(book))) throw Error('存档太大，无法在本机读取。')
-  return { id: key(), book, at: Date.now() }
-}
-export function downloadBook(book: Book) {
-  const data = JSON.stringify(book)
-  const bridge = (window.webkit?.messageHandlers as { archive?: { postMessage: (s: string) => void } } | undefined)
-    ?.archive
-  if (bridge) {
-    bridge.postMessage(data)
-    return
-  }
-  const a = document.createElement('a')
-  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
-  a.href = url
-  a.download = 'ABQ-' + new Date().toISOString().slice(0, 10) + '.json'
-  a.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 3000)
+  rows.sort((a, b) => b.at - a.at)
+  return { rows, error }
 }

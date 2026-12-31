@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Kit, PI, TAU, seed, select, canvasTexture } from './kit.ts'
 import { pot, vent, condenser, windowPane, umbrella, roof, shrub } from './props.ts'
-import type { Site } from '../setting.ts'
+import type { CoreSite } from '../setting.ts'
 
 const cream = '#f5daa7',
   chalk = '#ffedce',
@@ -521,7 +521,7 @@ function yard() {
   return k.done()
 }
 export function blocks(scene: T.Scene) {
-  const groups: Record<Site, T.Group> = {
+  const groups: Record<CoreSite, T.Group> = {
     motel: motel(),
     diner: diner(),
     station: station(),

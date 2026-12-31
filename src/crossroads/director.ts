@@ -1,6 +1,8 @@
-import { parseFrame, promptFor } from './story.ts'
-import type { Command, Frame, State } from './story.ts'
-
+import { parseReply, SceneError } from './data.ts'
+import { actor, createLife, live } from './life.ts'
+import { chooseForMe, findBeginning } from './beginning.ts'
+import { promptFor } from './writer.ts'
+import type { Action, Life, Opening } from './life.ts'
 export type Model = { id: string; label: string }
 type Message = ReturnType<typeof promptFor>[number]
 type GatewayRequest =
@@ -20,7 +22,7 @@ export function hasGateway() {
 }
 export const isMac = () => !!bridge()
 async function call(message: GatewayRequest, signal?: AbortSignal) {
-  if (!hasGateway()) throw Error('网页离线版不连接本机模型。请打开 Mac 版。')
+  if (!hasGateway()) throw Error('生成新剧情需要本机喜鹊。请从 Mac 版进入。')
   const native = bridge()
   const oncancel = () => {
     if (native) void native.postMessage({ action: 'cancel' }).catch(() => {})
@@ -60,14 +62,21 @@ export function pickModel(models: Model[], saved?: string) {
   }
   return models[0]?.id || ''
 }
-export async function direct(
-  s: State,
-  a: Command,
-  model: string,
-  signal: AbortSignal,
-): Promise<{ frame: Frame; served: string }> {
-  const payload: GatewayRequest = { action: 'direct', model, messages: promptFor(s, a) }
-  const r = await call(payload, signal)
-  if (!r.text) throw Error('没有收到完整的下一段剧情。')
-  return { frame: parseFrame(r.text), served: r.model || model }
+export async function direct(w:Life|null, move:Opening|Action, model:string, signal:AbortSignal) {
+  if(signal.aborted) throw Error('已取消')
+  if(!model) throw Error('请先连接本机喜鹊。')
+  if(move.kind!=='open'&&!w) throw Error('找不到正在经历的这一刻。')
+  const idea=move.kind==='open'?{...move,text:move.text||chooseForMe}:move
+  const messages=idea.kind==='open'?promptFor(null,idea):promptFor(w!,idea)
+  const r=await call({action:'direct',model,messages},signal)
+  if(!r.text) throw Error('没有收到完整的下文。可以原样重试，或换一个模型。')
+  try {
+    const result=parseReply(r.text)
+    const life=idea.kind==='open'?createLife(idea,result):live(w!,idea,result)
+    if(move.kind==='open')life.seed=findBeginning(move.text,actor(life))
+    return {life, served:r.model||model}
+  } catch(e) {
+    if(e instanceof SceneError) throw e
+    throw Error('这段情节与前文对不上。可以重试或换一个模型。',{cause:e})
+  }
 }

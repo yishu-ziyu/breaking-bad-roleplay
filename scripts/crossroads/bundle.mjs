@@ -40,7 +40,8 @@ await mkdir(out, { recursive: true })
 const credits = [
   '《日落之前》  /  Before Dark',
   'An original parallel story built in ABQ Roleplay Lab.',
-  'All scenery, symbols and foley are generated locally.',
+  'All scenery and foley are generated locally.',
+  await readFile(resolve(root,'scripts/crossroads/CAST-NOTICES.txt'),'utf8'),
   '',
 ]
 for (const dep of ['three', 'react', 'react-dom', 'scheduler']) {

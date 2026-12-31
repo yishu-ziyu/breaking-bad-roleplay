@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { posts } from './path.ts'
 import { Kit, TAU, PI, seed, select, ovalShadow } from './kit.ts'
 import type { XYZ } from './kit.ts'
 const trunk = '#815031',
@@ -42,7 +43,16 @@ export function roof(
   }
   for (let i = 1; i < w - 1; i += 1.62) k.box('#7b7065', x - w / 2 + i, y + 0.093, z, 0.024, 0.015, d - 0.42)
 }
-export function windowPane(k: Kit, x: number, y: number, z: number, w: number, h: number, a = 0, lit = false) {
+export function windowPane(
+  k: Kit,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  a = 0,
+  lit = false,
+) {
   const xx = Math.sin(a),
     zz = Math.cos(a)
   function box(color: string, dx: number, dy: number, dz: number, m: number, n: number, l: number) {
@@ -121,7 +131,11 @@ export function palm(k: Kit, x: number, z: number, h: number, spin: number) {
         k.bar(
           ink,
           pos,
-          [pos[0] + d * 0.32 + e * width * sign, pos[1] - 0.14 - v * 0.21, pos[2] + e * 0.32 - d * width * sign],
+          [
+            pos[0] + d * 0.32 + e * width * sign,
+            pos[1] - 0.14 - v * 0.21,
+            pos[2] + e * 0.32 - d * width * sign,
+          ],
           0.079,
           0.009,
           3,
@@ -278,7 +292,6 @@ export function scenery(scene: T.Scene) {
     pot(k, x, z, 0.74)
   // Timber utility poles and individual catenaries.
   const cables = new Kit()
-  const posts = [-27.2, -15.3, -4.21, 4.24, 15.5, 26.85]
   for (let i = 0; i < posts.length; i++) {
     const x = posts[i],
       z = -4.23
@@ -324,8 +337,12 @@ export function scenery(scene: T.Scene) {
     k.ball('#6c6259', x, 5.12, z - 1.7, 0.18, 0.11, 0.33)
     k.ball('#ffefb2', x, 5.05, z - 1.7, 0.14, 0.076, 0.24)
     if (x < 0 && x > -7) {
+      k.box('#355746', x, 3.33, z, 1.72, 0.36, 0.12, 0.02)
+      k.box('#395b43', x, 3.77, z, 1.51, 0.36, 0.108, PI / 2)
       k.label(x, 3.33, z + 0.1, 1.69, 0.34, 0.02, 'CENTRAL AVE', '#f5efd7', '#325f54')
-      k.label(x - 0.08, 3.77, z, 1.49, 0.34, -PI / 2, '60TH ST', '#f2ecd1', '#366a55')
+      k.label(x, 3.33, z - 0.1, 1.69, 0.34, PI + 0.02, 'CENTRAL AVE', '#f5efd7', '#325f54')
+      for (const dir of [-1, 1])
+        k.label(x + 0.08 * dir, 3.77, z, 1.49, 0.34, (dir * PI) / 2, '60TH ST', '#f2ecd1', '#366a55')
     }
   }
   const power = cables.done({ shadow: false })

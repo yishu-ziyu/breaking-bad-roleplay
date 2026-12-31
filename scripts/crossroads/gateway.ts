@@ -30,7 +30,7 @@ export async function askModel(model: string, messages: { role: string; content:
       messages,
       stream: false,
       reasoning_effort: 'low',
-      max_tokens: 3072,
+      max_tokens: model.startsWith('opendesign/deepseek-') ? 4608 : 3072,
       ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
     }),
     signal,
@@ -123,7 +123,7 @@ export function localDirector(): Plugin {
           }
         } catch (e) {
           const readable = e instanceof Error && /^(模型|此模型|本机|喜鹊)/.test(e.message)
-          reply({ error: readable ? e.message : '暂时连不上喜鹊。可以检查网关、换模型或继续离线游戏。' })
+          reply({ error: readable ? e.message : '暂时连不上喜鹊。输入已保留，可以重试或换模型。' })
         }
       })
     },
